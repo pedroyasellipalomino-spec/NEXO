@@ -3,6 +3,7 @@
 Cada cambio en menos de 10 palabras. Lo más reciente va arriba.
 
 ## 8 dic 2026
+- SQL de Mi carrera y horario aplicado en Supabase.
 - Dueño y administración pueden marcarse como estudiantes.
 - Inicio: acceso a Mi carrera y materias recomendadas.
 - Nuevo servicio: Mi carrera, con el flujograma para tachar.
