@@ -4786,6 +4786,13 @@ function homeItems() {
   try {
     pendRec.filter(r => r.estado === "rechazada" && !nRead[`rec-rej-${r.id}`]).forEach(r => out.push({ pr: 1, tone: "bad", icon: "wallet", title: `Rechazamos tu recarga de ${money(r.amount)}`, body: `${r.motivo}. Revisa los datos y regístrala de nuevo.`, cta: "Revisar", go: "recarga", seen: `rec-rej-${r.id}` }));
   } catch (err) {}
+  try { // Mi carrera: recomendaciones para el próximo trimestre
+    if (roleOf(account) === "estudiante" || isDemo) {
+      if (!crCar()) out.push({ pr: 6, icon: "route", title: "Registra tu carrera en Nexo", body: "Tacha las materias que ya viste y te recomendamos qué inscribir el próximo trimestre.", cta: "Empezar", go: "carrera" });
+      else if (!Object.keys(crS().est).length) out.push({ pr: 6, icon: "route", title: "Tacha las materias que ya viste", body: `Con tu flujograma de ${crCar()} te decimos qué inscribir y te armamos el horario.`, cta: "Ver mi carrera", go: "carrera" });
+      else { const rec = crRecs().rec; if (rec.length) out.push({ pr: 5, icon: "route", title: `Te recomendamos ${rec.length} ${rec.length === 1 ? "materia" : "materias"} para el próximo trimestre`, body: esc(rec.slice(0, 3).map(m => m.n).join(", ") + (rec.length > 3 ? ` y ${rec.length - 3} más` : "") + "."), cta: "Armar horario", attrs: "data-cr-home" }); }
+    }
+  } catch (err) {}
   try {
     tickets.filter(tk => tk.student.email === sessionEmail && isOpen(tk)).forEach(tk => {
       const last = [...tk.messages].reverse().find(m => m.from !== "note");
@@ -6807,6 +6814,8 @@ document.getElementById("crFlow").addEventListener("mouseleave", () => crHover(n
 document.getElementById("crFlow").addEventListener("focusin", e => { const mt = e.target.closest("[data-cr-mat]"); crHover(mt ? mt.dataset.crMat : null); });
 function crSvcCard() {
   const car = crCar(), f = document.querySelector("[data-cr-fact]"), p = document.querySelector("[data-cr-pill]"); if (!f || !p) return;
+  const tile = document.querySelector("[data-cr-tile]");
+  if (tile) tile.textContent = !car ? "Tu flujograma y horario" : crRecs().rec.length ? `${crRecs().rec.length} recomendadas` : "Tu flujograma y horario";
   if (!car) { p.textContent = "Tu flujograma"; return; }
   const ms = crMats(), v = ms.filter(m => crS().est[m.c] === "vista").length;
   p.textContent = `${v} de ${ms.length} vistas`;
@@ -7026,6 +7035,10 @@ function sbSaveCareer() {
   if (!SB_ON || !sb || !account || !account.sb) return;
   sb.from("career_progress").upsert({ user_id: account.sb, data: crState, updated_at: new Date().toISOString() }).then(r => { if (r.error) console.warn("Nexo: no se guardó tu carrera", r.error.message); }, () => {});
 }
+document.addEventListener("click", e => { // «Armar horario» desde Para ti ahora: marca las recomendadas y arma la mejor combinación
+  if (!e.target.closest("[data-cr-home]")) return;
+  const R = crRecs(), S = crS(); S.marc = {}; R.rec.forEach(m => S.marc[m.c] = true); S.plan = {}; crSave(); hrAuto = true; go("horario");
+});
 try { crSvcCard(); } catch (err) {}
 try { sbCareerInit(); } catch (err) {}
 

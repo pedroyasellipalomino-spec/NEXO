@@ -3,6 +3,7 @@
 Cada cambio en menos de 10 palabras. Lo más reciente va arriba.
 
 ## 8 dic 2026
+- Inicio: acceso a Mi carrera y materias recomendadas.
 - Nuevo servicio: Mi carrera, con el flujograma para tachar.
 - Recomendaciones de materias según prelaciones y oferta del período.
 - Mi horario: secciones, combinaciones sin choques y Excel.

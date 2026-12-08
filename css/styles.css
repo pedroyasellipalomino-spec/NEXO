@@ -1901,3 +1901,7 @@ html.standalone .screen:not(.app) .topbar{padding-top:env(safe-area-inset-top,0p
 :root[data-theme="dark"] .cr-mat.curso .cr-curso{background:#4b8fe0;border-color:#4b8fe0}
 .cr-rec .cr-tri{color:#fff}
 @media (max-width:999px){.hr-cols > :last-child{order:-1}}
+.svt.t-plan{--h:#0f7c8c;--hb:#e0f2f4}
+@media (min-width:1000px){#inicio .svc-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (min-width:1280px){#inicio .svc-tiles{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media (max-width:999px){#inicio .svc-tiles > .svt:last-child:nth-child(odd){grid-column:1/-1}}

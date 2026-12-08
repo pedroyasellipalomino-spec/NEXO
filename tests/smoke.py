@@ -796,6 +796,9 @@ async def main() -> int:
         await pg.click("[data-hr-insc]"); await pg.wait_for_timeout(400)
         check(await pg.evaluate("current") == "inscripcion" and await pg.locator("#insRows input").count() == n, "«Usar estas materias en mi inscripción» llena Mis materias")
         await pg.evaluate("saveAccount({ career: 'Ingeniería de Sistemas' })")
+        await pg.evaluate("go('inicio')"); await pg.wait_for_timeout(300)
+        check(await pg.locator('#inicio .svt.t-plan').count() == 1, "Inicio tiene el acceso a Mi carrera")
+        check(await pg.evaluate("homeItems().some(x => x.attrs === 'data-cr-home')"), "«Para ti ahora» ofrece las materias recomendadas")
 
         # iPad horizontal: con el marco fijo, la cabecera de Inicio no se encoge
         await pg.set_viewport_size({"width": 1000, "height": 695})
