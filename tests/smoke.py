@@ -800,6 +800,24 @@ async def main() -> int:
         check(await pg.locator('#inicio .svt.t-plan').count() == 1, "Inicio tiene el acceso a Mi carrera")
         check(await pg.evaluate("homeItems().some(x => x.attrs === 'data-cr-home')"), "«Para ti ahora» ofrece las materias recomendadas")
 
+        # Personal que también estudia: la administradora se marca como estudiante en Mi cuenta
+        await login("maria.vera@unimet.edu.ve", "demo-admin-01")
+        await pg.evaluate("go('perfil')"); await pg.wait_for_timeout(300)
+        check(await pg.is_visible("#pfStudent [data-pf-student-on]"), "la administradora ve «Soy estudiante» en Mi cuenta")
+        await pg.fill("#pfSt-carnet", "20201234"); await pg.select_option("#pfSt-career", "Psicología")
+        await pg.click("#pfStudent [data-pf-student-on]"); await pg.wait_for_timeout(1200)
+        check(await pg.evaluate("account.carnet") == "20201234" and await pg.evaluate("roleOf(account)") == "admin", "queda con carnet y sigue siendo administradora")
+        await pg.evaluate("go('materias')"); await pg.wait_for_timeout(300)
+        check(await pg.evaluate("current") in ("materias", "inscripcion"), "ya puede entrar a su estado de cuenta")
+        await pg.evaluate("go('perfil')"); await pg.wait_for_timeout(300)
+        await pg.click("#pfStudent [data-pf-student-off]"); await pg.wait_for_timeout(200)
+        await pg.click("[data-cdlg-ok]")
+        await pg.wait_for_timeout(1200)
+        check(not await pg.evaluate("account.carnet"), "puede dejar de ser estudiante")
+        await login("ana.torres@correo.unimet.edu.ve", "demo-nexo-01")
+        await pg.evaluate("go('perfil')"); await pg.wait_for_timeout(300)
+        check(await pg.locator("#pfStudent").is_hidden(), "un estudiante no ve la opción del personal")
+
         # iPad horizontal: con el marco fijo, la cabecera de Inicio no se encoge
         await pg.set_viewport_size({"width": 1000, "height": 695})
         await pg.evaluate("go('inicio')"); await pg.wait_for_timeout(400)

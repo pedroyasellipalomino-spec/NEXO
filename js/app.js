@@ -344,6 +344,7 @@ function show(id) {
   if (id === "afiliar" && typeof renderAf === "function") renderAf();
   if (id === "vehiculo" && typeof openVehicleForm === "function") openVehicleForm();
   if (id === "perfil" && typeof openPerfil === "function") openPerfil();
+  if (id === "perfil" && typeof renderPfStudent === "function") try { renderPfStudent(); } catch (err) {}
   if (["materias", "caja", "tarjeta"].includes(id)) { let none = false; try { none = !MATERIAS.length; } catch (err) {} if (none) { insReturn = id; history.replaceState(null, "", "#inscripcion"); id = "inscripcion"; current = id; screens.forEach(s => { document.getElementById(s).hidden = s !== id; }); } }
   if (id === "inscripcion" && typeof openInscripcion === "function") openInscripcion();
   if (id === "carrera" && typeof renderCarrera === "function") try { renderCarrera(); } catch (err) { console.error(err); }
@@ -7041,6 +7042,62 @@ document.addEventListener("click", e => { // «Armar horario» desde Para ti aho
 });
 try { crSvcCard(); } catch (err) {}
 try { sbCareerInit(); } catch (err) {}
+
+/* ---------- Personal que también estudia (08/12/2026) ----------
+   El dueño y la administración indican en Mi cuenta si también son estudiantes: con carnet y carrera usan el estado de
+   cuenta, el estacionamiento y Mi carrera como cualquier estudiante, sin perder su gestión. Como cuenta del equipo, su
+   carnet no pasa por la verificación con foto (carnetSt() da "ok" a toda cuenta con rol). Cuenta real: set_my_student
+   (migración 018) cambia el carnet en profiles; la cuenta de prueba lo guarda en la lista local de cuentas. */
+const STUDENT_SELF = ["owner", "admin"];
+function renderPfStudent() {
+  const box = document.getElementById("pfStudent"); if (!box) return;
+  const role = account ? roleOf(account) : "estudiante";
+  box.hidden = !STUDENT_SELF.includes(role); if (box.hidden) return;
+  if (account.carnet) {
+    box.innerHTML = `<div class="row" style="align-items:flex-start"><div><h2 class="h2">También eres estudiante</h2><p class="small" style="font-size:13px">Carnet <b class="mono" style="color:var(--ink)">${esc(account.carnet)}</b>${myCareer() ? ` · ${esc(myCareer())}` : ""}. Usas el estado de cuenta, el estacionamiento y Mi carrera sin perder tu gestión.</p></div><span class="pill ok">Estudiante</span></div>
+      <div class="notice warn" id="pfStErr" role="alert" hidden><i data-lucide="circle-alert"></i><p></p></div>
+      <button class="btn ghost" type="button" data-pf-student-off><i data-lucide="user-x"></i>Ya no soy estudiante</button>`;
+  } else {
+    box.innerHTML = `<div><h2 class="h2">¿También estudias en la Unimet?</h2><p class="small" style="font-size:13px">Activa tu cuenta de estudiante para ver tu estado de cuenta, el estacionamiento y Mi carrera. Tu gestión sigue igual.</p></div>
+      <div class="field"><label for="pfSt-carnet">Tu carnet</label><div class="input"><input id="pfSt-carnet" inputmode="numeric" maxlength="11" autocomplete="off" placeholder="Ej. 20241010186"><i data-lucide="id-card"></i></div></div>
+      <div class="field"><label for="pfSt-career">Tu carrera</label><div class="input sel"><select id="pfSt-career"><option value="">Elige tu carrera</option></select><i data-lucide="chevron-down"></i></div></div>
+      <div class="notice warn" id="pfStErr" role="alert" hidden><i data-lucide="circle-alert"></i><p></p></div>
+      <button class="btn ghost" type="button" data-pf-student-on><i data-lucide="graduation-cap"></i>Soy estudiante</button>`;
+    careerOptions(document.getElementById("pfSt-career"), myCareer());
+  }
+  refreshIcons();
+}
+function pfStErr(msg, el) { const b = document.getElementById("pfStErr"); if (!b) return; b.hidden = !msg; if (msg) b.querySelector("p").textContent = msg; if (el) el.focus(); }
+async function setMyStudent(carnet, career) {
+  if (account.sb) {
+    const r = await sb.rpc("set_my_student", { p_carnet: carnet || null }).then(x => x, err => ({ error: err }));
+    if (r.error) {
+      const m = String(r.error.message || "");
+      return /could not find|does not exist|schema cache/i.test(m) ? "Esta opción todavía no está activada en el servidor de Nexo. Avísale al dueño." : (m || "No pudimos guardar el cambio. Inténtalo de nuevo.");
+    }
+  }
+  const changes = { carnet: carnet || "" }; if (career) changes.career = career;
+  saveAccount(changes);
+  logAudit("config", carnet ? `Activó su cuenta de estudiante (carnet ${carnet}).` : "Desactivó su cuenta de estudiante.");
+  try { sessionStorage.setItem("nexo-aftertoast", carnet ? "Listo: ahora también eres estudiante en Nexo." : "Listo: tu cuenta ya no es de estudiante."); } catch (err) {}
+  location.reload(); // el marco oculta o muestra el estado de cuenta al arrancar
+  return "";
+}
+document.getElementById("pfStudent").addEventListener("click", async e => {
+  if (e.target.closest("[data-pf-student-on]")) {
+    const cEl = document.getElementById("pfSt-carnet"), carnet = cEl.value.replace(/\D/g, ""), career = document.getElementById("pfSt-career").value;
+    if (!CARNET_RE.test(carnet)) return pfStErr(`Escribe tu carnet: de ${CARNET_MIN} a 11 dígitos.`, cEl);
+    if (!career) return pfStErr("Elige tu carrera.", document.getElementById("pfSt-career"));
+    if (accounts.some(a => a.carnet === carnet && a.email !== account.email)) return pfStErr("Ese carnet ya está registrado en otra cuenta.", cEl);
+    const btn = e.target.closest("button"); btn.disabled = true;
+    const err = await setMyStudent(carnet, career); btn.disabled = false; if (err) pfStErr(err);
+    return;
+  }
+  if (e.target.closest("[data-pf-student-off]")) {
+    askConfirm({ icon: "user-x", title: "¿Ya no eres estudiante?", text: "Se ocultan tu estado de cuenta universitario y Mi carrera queda sin carnet. Lo que registraste se guarda por si vuelves a activarla.", ok: "Sí, quitarla", cancel: "Volver", onOk: async () => { const err = await setMyStudent("", ""); if (err) pfStErr(err); } });
+  }
+});
+try { const t = sessionStorage.getItem("nexo-aftertoast"); if (t) { sessionStorage.removeItem("nexo-aftertoast"); setTimeout(() => toast(t), 600); } } catch (err) {}
 
 document.querySelectorAll("form[data-submit]").forEach(f => f.addEventListener("submit", e => {
   e.preventDefault();
