@@ -3,7 +3,7 @@
    Fuentes de Google: primero la copia guardada. Al publicar cambios importantes, sube VERSION. */
 const VERSION = "nexo-v1";
 const SHELL = [
-  "./", "./index.html", "./css/styles.css", "./js/data.js", "./js/app.js", "./vendor/lucide.min.js", "./vendor/supabase.js",
+  "./", "./index.html", "./css/styles.css", "./js/data.js", "./js/flujo.js", "./js/app.js", "./vendor/lucide.min.js", "./vendor/supabase.js",
   "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/maskable-512.png", "./icons/apple-touch-icon.png", "./icons/icon-32.png", "./icons/icon.svg"
 ];
 self.addEventListener("install", e => {

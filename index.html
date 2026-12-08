@@ -305,7 +305,7 @@
 <section class="screen app" id="servicios" data-title="Servicios" data-back="inicio" data-tab="servicios" data-crumb="Servicios" hidden>
   <div class="row">
     <div><h1 class="h1">¿Qué quieres hacer hoy?</h1><p class="lead">Paga, reserva y retira sin filas en el Campus Central.</p></div>
-    <span class="pill neutral only-wide">4 servicios disponibles</span>
+    <span class="pill neutral only-wide">5 servicios disponibles</span>
   </div>
   <div class="input" style="max-width:560px"><i data-lucide="search"></i><input id="s-search" aria-label="Buscar un servicio" type="search" placeholder="Buscar un servicio"></div>
   <div class="cols">
@@ -327,6 +327,12 @@
         <div><h2 class="h3">Materias y pagos</h2><p class="fact" data-debt="fact">3 materias · Trimestre sep–nov 2026 · Próxima cuota vence el 20 nov 2026</p></div>
         <button class="btn" type="button" data-go="materias"><i data-lucide="arrow-right"></i>Ver estado de cuenta</button>
         <div class="links"><button class="link b" type="button" data-go="caja">Pagar ahora</button><button class="link b" type="button" data-go="caja">Pagar en caja</button></div>
+      </div>
+      <div class="card svc">
+        <div class="head"><span class="ico lg"><i data-lucide="route"></i></span><span class="pill neutral" data-cr-pill>Tu flujograma</span></div>
+        <div><h2 class="h3">Mi carrera y horario</h2><p class="fact" data-cr-fact>Tacha lo que ya viste, mira qué te recomendamos y arma tu horario sin choques</p></div>
+        <button class="btn" type="button" data-go="carrera"><i data-lucide="arrow-right"></i>Ver mi carrera</button>
+        <div class="links"><button class="link b" type="button" data-go="horario">Armar mi horario</button></div>
       </div>
       <div class="card svc">
         <div class="head"><span class="ico lg"><i data-lucide="dribbble"></i></span><span class="pill neutral">6 deportes</span></div>
@@ -944,6 +950,93 @@
   </div>
 </section>
 
+<!-- 14b · Mi carrera: flujograma, recomendaciones y horario -->
+<section class="screen app" id="carrera" data-title="Mi carrera" data-back="servicios" data-tab="servicios" data-crumb="Servicios  /  Mi carrera" hidden>
+  <div class="row inicio-head"><div><p class="eyebrow" data-cr="eyebrow">TU FLUJOGRAMA</p><h1 class="h1" style="margin-top:10px" data-cr="title">Mi carrera</h1><p class="lead">Tacha las materias que ya viste y te decimos qué inscribir el próximo trimestre.</p></div>
+    <button class="btn" type="button" data-go="horario" style="width:auto;padding:0 18px"><i data-lucide="calendar-days"></i>Armar mi horario</button></div>
+  <div class="card" id="crPick" hidden>
+    <h2 class="h3">¿Qué carrera estudias?</h2>
+    <p class="small">Con tu carrera cargamos tu flujograma oficial de la Unimet.</p>
+    <div class="field"><div class="input sel"><select id="crCareer" aria-label="Tu carrera"><option value="">Elige tu carrera</option></select><i data-lucide="chevron-down"></i></div></div>
+  </div>
+  <div id="crBody" class="stack">
+    <div class="cr-stats" id="crStats"></div>
+    <div class="cols">
+      <div class="stack">
+        <div class="card" id="crRec"></div>
+        <div class="card">
+          <div class="row"><h2 class="sec">Lo que te falta</h2><span class="tiny" id="crMicroN"></span></div>
+          <p class="small">Tus materias pendientes por trimestre. Toca una para tacharla como vista.</p>
+          <div class="cr-legend tiny"><span><i class="cr-dot rec"></i>Recomendada</span><span><i class="cr-dot disp"></i>Puedes inscribirla</span><span><i class="cr-dot noof"></i>No está en la oferta</span><span><i class="cr-dot lock"></i>Te falta una prelación</span></div>
+          <div class="cr-micro" id="crMicro"></div>
+        </div>
+      </div>
+      <div class="stack">
+        <div class="card">
+          <h2 class="h3" style="font-size:15px">Cómo se usa</h2>
+          <p class="small"><b>Toca una materia</b> para tacharla como vista. <b>«En curso»</b> marca las que estás viendo ahora.</p>
+          <p class="small">Al pasar el mouse sobre una materia se resaltan sus prelaciones y lo que desbloquea.</p>
+          <label class="remember"><input type="checkbox" id="crCursandoOk"><span class="small">Contar las materias en curso como aprobadas</span></label>
+          <p class="tiny" id="crFuente"></p>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row"><h2 class="sec">Flujograma completo</h2><span class="tiny">Trimestre por trimestre</span></div>
+      <div class="cr-flow" id="crFlow"></div>
+    </div>
+  </div>
+</section>
+
+<section class="screen app" id="horario" data-title="Mi horario" data-back="carrera" data-tab="servicios" data-crumb="Mi carrera  /  Mi horario" hidden>
+  <div class="row inicio-head"><div><p class="eyebrow" data-hr="eyebrow">PRÓXIMO TRIMESTRE</p><h1 class="h1" style="margin-top:10px">Arma tu horario</h1><p class="lead">Elige una sección por materia o deja que busquemos la combinación sin choques.</p></div>
+    <button class="btn ghost" type="button" data-hr-excel style="width:auto;padding:0 16px"><i data-lucide="file-spreadsheet"></i>Descargar Excel</button></div>
+  <div class="notice" id="hrOferta" hidden><i data-lucide="info"></i><p></p></div>
+  <div class="hr-cols">
+    <div class="stack s14">
+      <div class="card">
+        <div class="row"><h2 class="sec">Tus materias</h2><span class="tiny" id="hrSelN"></span></div>
+        <p class="small">Solo ves las que puedes inscribir. Marca las que quieres ver y elige su sección.</p>
+        <div id="hrList" class="stack s14"></div>
+      </div>
+      <details class="card hr-add" id="hrAdd">
+        <summary><b>Agregar una sección</b><span class="tiny">Si tu materia no tiene horario cargado</span></summary>
+        <form id="hrAddForm" class="stack s14" novalidate>
+          <div class="field"><label for="hrA-mat">Materia</label><div class="input sel"><select id="hrA-mat"></select><i data-lucide="chevron-down"></i></div></div>
+          <div class="grid2">
+            <div class="field"><label for="hrA-sec">Sección</label><div class="input"><input id="hrA-sec" maxlength="6" value="1" autocomplete="off"></div></div>
+            <div class="field"><label for="hrA-aula">Aula (opcional)</label><div class="input"><input id="hrA-aula" maxlength="20" autocomplete="off" placeholder="Ej. A-201"></div></div>
+          </div>
+          <div class="field"><label>Días</label><div class="chips" id="hrA-dias" role="group" aria-label="Días"></div></div>
+          <div class="grid2">
+            <div class="field"><label for="hrA-ini">Desde</label><div class="input sel"><select id="hrA-ini"></select><i data-lucide="chevron-down"></i></div></div>
+            <div class="field"><label for="hrA-fin">Hasta</label><div class="input sel"><select id="hrA-fin"></select><i data-lucide="chevron-down"></i></div></div>
+          </div>
+          <div class="field"><label for="hrA-prof">Profesor (opcional)</label><div class="input"><input id="hrA-prof" maxlength="40" autocomplete="off"></div></div>
+          <div class="notice warn" id="hrA-err" role="alert" hidden><i data-lucide="circle-alert"></i><p></p></div>
+          <button class="btn ghost" type="submit"><i data-lucide="plus"></i>Agregar sección</button>
+        </form>
+      </details>
+    </div>
+    <div class="stack s14">
+      <div class="card">
+        <div class="cr-stats" id="hrStats"></div>
+        <div class="hr-gridwrap"><table class="hr-grid" id="hrGrid"></table></div>
+        <p class="tiny" id="hrSinHora"></p>
+        <div class="hr-actions">
+          <button class="btn" type="button" data-hr-insc><i data-lucide="graduation-cap"></i>Usar estas materias en mi inscripción</button>
+          <button class="btn ghost" type="button" data-hr-clear><i data-lucide="eraser"></i>Limpiar</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="row"><h2 class="sec">Buscar combinaciones</h2><button class="link b" type="button" data-hr-search>Buscar sin choques →</button></div>
+        <p class="small">Probamos todas las secciones de las materias marcadas y te mostramos las de menos días y menos huecos.</p>
+        <div id="hrOpts" class="stack s14" style="gap:10px"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <!-- 15 · Materias y estado de cuenta -->
 <section class="screen app" id="materias" data-title="Estado de cuenta" data-back="inicio" data-tab="cuenta" data-crumb="Estado de cuenta" hidden>
   <div><h1 class="h1">Tu cuenta, sin sorpresas</h1><p class="lead"><span data-user="full">Ana Torres</span> <span data-has-carnet>· Carnet <span data-user="carnet">20241010186</span> </span>· Trimestre sep–nov 2026</p></div>
@@ -1517,6 +1610,7 @@
 <script src="vendor/lucide.min.js"></script>
 <script src="vendor/supabase.js"></script>
 <script src="js/data.js"></script>
+<script src="js/flujo.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

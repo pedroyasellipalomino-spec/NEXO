@@ -23,6 +23,7 @@ Cuentas de prueba: estudiante `ana.torres@correo.unimet.edu.ve` / `demo-nexo-01`
 |---|---|
 | `index.html` | Todas las pantallas como `<section class="screen" id="…">`. Las que llevan menú lateral/barra son `section.screen.app` |
 | `css/styles.css` | Tokens de color en `:root` (+ modo oscuro), componentes y breakpoints |
+| `js/flujo.js` | `FLUJO`: flujogramas completos (trimestre, créditos, prelaciones) para Mi carrera y horario; generado |
 | `js/data.js` | `MATDB` (código → nombre de materia, 664) y `CARRERAS` (carrera → códigos separados por espacio, 22 carreras), sacados de los flujogramas de pregrado de la Unimet |
 | `js/app.js` | Toda la lógica: navegación, cuentas, wallet, pagos, notificaciones, etc. |
 | `tests/smoke.py` | Prueba de humo con Playwright |
@@ -33,7 +34,7 @@ Orden de carga (importa): Lucide (`vendor/lucide.min.js`, v0.460.0) → Supabase
 
 **Navegación por hash.** `show(id)` muestra una pantalla y oculta las demás; `go(id)` navega. Atributos delegados en el HTML:
 `data-go="pantalla"`, `data-go-prev`, `data-toast="mensaje"`, `data-copy`, `data-eye` (ver contraseña), `data-logout`.
-Pantallas: tutorial, login, registro, ayuda, inicio, servicios, comida, local, detalle, carrito, comprobante, factura, actividad, estacionamiento, vehiculo, pagoplan, planes, recarga, afiliar, pagomovil, acceso, inscripcion, materias, caja, tarjeta, reserva, revision, qr, soporte, notificaciones, perfil.
+Pantallas: tutorial, login, registro, ayuda, inicio, servicios, carrera, horario, comida, local, detalle, carrito, comprobante, factura, actividad, estacionamiento, vehiculo, pagoplan, planes, recarga, afiliar, pagomovil, acceso, inscripcion, materias, caja, tarjeta, reserva, revision, qr, soporte, notificaciones, perfil.
 
 **Marco de la app.** Para cada `section.app`, JS construye el menú lateral, la barra móvil (atrás, campana, avatar → perfil), la barra de escritorio (Volver, migas, trimestre, campana) y la barra de pestañas móvil a partir de `data-title`, `data-back`, `data-tab` y `data-crumb`.
 
@@ -156,6 +157,13 @@ Pantallas: tutorial, login, registro, ayuda, inicio, servicios, comida, local, d
 
 **Soporte como chat.** `convHTML` envuelve la conversación en `.chat` y cada mensaje en `.msg-row` (lo propio a la derecha con degradado verde, lo del otro a la izquierda; iniciales `.avatar.xs` con el color del rol); las notas internas siguen a todo el ancho. En `#soporte` cada solicitud (`.sup-card`) lleva franja y `svcChip` del servicio y una barra de pasos `.sup-steps` (Recibida → En revisión/Esperando tu respuesta → Resuelta). Ojo: `.steps3` ya existe para otra cosa.
 
+**Mi carrera y horario** (08/12/2026; viene de la app aparte "Horario Met", que el dueño decidió integrar aquí). Servicio nuevo en `#servicios` (tarjeta "Mi carrera y horario"). Datos: `js/flujo.js` (`FLUJO[carrera] = { fuente, m: [[código, nombre, trimestre, créditos, [prelaciones], mínimo de créditos, nota, { alt, v }]] }`, trimestre 99 = requisitos adicionales), generado por `scripts/flujo/build_flujo.py` desde `data/flujogramas.json` (que sale de los PDF con `scripts/flujo/extract_flujogramas.py` + `build_data.py`; Mecánica transcrita a mano en `data/mecanica_manual.json`). Se carga después de `data.js` (también en `sw.js` y `build_single.py`). Módulo "Mi carrera y horario" de `app.js`:
+- `#carrera` (`renderCarrera`): si la cuenta no tiene carrera, selector `#crCareer` (`saveAccount({career})`). Avance (`#crStats`), recomendaciones (`crRecs()`: pendientes sin marcar, prelaciones aprobadas y mínimo de créditos con `crDisp`; orden por trimestre, luego por cuántas materias desbloquea `crDesc`, cantidad `crState.carga` 3–7), "Lo que te falta" (`#crMicro`, pendientes por trimestre: recomendada / puedes inscribirla / no está en la oferta / te falta una prelación; tocar = vista con Deshacer) y el flujograma completo (`#crFlow`: tocar tacha, botón "En curso", al pasar se resaltan prelaciones `is-pre` y lo que desbloquea `is-post`). "Contar las en curso como aprobadas" = `crState.cursandoOk`.
+- **Oferta:** según el dueño, las carreras tienen una oferta predeterminada en su flujograma (todas sus materias se consideran ofertadas); las nuevas, como Comunicación Social, publican la suya. `HR_OFERTAS[carrera] = { periodo, fuente, texto }` con filas `código;sección;profesor;días;bloque(s);aula;nota` (`hrParse`; bloque = número, hora de inicio o rango `8:45-12:00`; sección `2*` = solo abre si se llena la 1 → `cond`; sin días = horario de otro departamento). Hoy: Comunicación Social 2627-2 (Instagram de la escuela; códigos ajustados al flujograma: Teoría oral y escrita = `BPTLI07`, Interpersonal = `BPTCO08`, Marketing = `FPCO15`; `FGECO01` no está en el flujograma). Con oferta publicada, solo se recomiendan materias ofertadas.
+- `#horario` (`renderHorario`): materias disponibles (marcadas/recomendadas arriba, el resto en `details`), secciones de la oferta + las propias del estudiante (`#hrAddForm`: días, desde/hasta, aula, profesor; `propias`), cuadrícula de bloques `HR_BLOQUES` (7:00–19:00, 1h30 con 15 min de pausa; sábado solo si hace falta), choques, buscador de combinaciones `hrSearch` (backtracking hasta 300; orden: menos secciones condicionales, menos días, menos huecos, menos 7:00), "Armar horario con estas materias" aplica la mejor sola (`hrAuto`), Excel con ExcelJS 4.4.0 de cdnjs cargado al pedirlo (`hrExcel`: hojas Horario, Materias inscritas, Mi avance) y "Usar estas materias en mi inscripción" (`insPrefill` → `openInscripcion` llena las filas; hasta 7).
+- Estado por cuenta en `nexo-carrera` (`crState = { t, carga, cursandoOk, car: { <carrera>: { est, plan, marc, propias } } }`); la cuenta demo arranca con los trimestres I–IV vistos y el V en curso. Cuenta real: tabla `career_progress` (migración `017`, una fila por persona, RLS solo la propia; `sbCareerInit` gana la versión con `t` más nuevo, `sbSaveCareer` con 0,8 s de espera). **La migración 017 hay que aplicarla en el SQL Editor del proyecto NEXO** (el 08/12 la conexión de Supabase de la sesión solo llegaba a otro proyecto); sin la tabla, todo funciona en el navegador y solo se avisa en la consola.
+- Pendiente: que gestión publique ofertas desde la app (hoy se agregan en `HR_OFERTAS`).
+
 ## Cómo trabajar con el usuario
 
 - Publicación automática: cada cambio terminado y con la prueba de humo en verde se publica de una vez en GitHub Pages (`python3 scripts/deploy_pages.py`) y se le da al usuario el enlace https://pedroyasellipalomino-spec.github.io/NEXO/. Netlify (https://nexouni.netlify.app) queda con la versión del 13/11 hasta que tenga créditos. Si la prueba falla, no se publica.
@@ -179,7 +187,7 @@ Pantallas: tutorial, login, registro, ayuda, inicio, servicios, comida, local, d
 
 ## Pendiente / ideas
 
-- Ingeniería Mecánica no tiene materias en `CARRERAS`: su flujograma en PDF tiene el texto convertido en curvas y no se pudo extraer.
+- Ingeniería Mecánica no tiene materias en `CARRERAS` (Mis materias): su PDF tiene el texto en curvas. En `FLUJO` sí está, transcrita a mano.
 - El código `EI27` (Contrataciones Internacionales) viene así en el flujograma; parece incompleto.
 - Comida: los menús y precios son de ejemplo hasta que cada comercio cargue el suyo (desde el 20/11 lo edita en "Menú y horario", con sus opciones "elige una").
 - Invitaciones: el envío por correo es simulado (se copia el enlace).

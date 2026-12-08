@@ -346,6 +346,8 @@ function show(id) {
   if (id === "perfil" && typeof openPerfil === "function") openPerfil();
   if (["materias", "caja", "tarjeta"].includes(id)) { let none = false; try { none = !MATERIAS.length; } catch (err) {} if (none) { insReturn = id; history.replaceState(null, "", "#inscripcion"); id = "inscripcion"; current = id; screens.forEach(s => { document.getElementById(s).hidden = s !== id; }); } }
   if (id === "inscripcion" && typeof openInscripcion === "function") openInscripcion();
+  if (id === "carrera" && typeof renderCarrera === "function") try { renderCarrera(); } catch (err) { console.error(err); }
+  if (id === "horario" && typeof renderHorario === "function") try { renderHorario(); } catch (err) { console.error(err); }
   if (id === "invitacion" && typeof renderInvitacion === "function") renderInvitacion();
   if (id === "recuperar" && typeof renderRecuperar === "function") renderRecuperar();
   if (id === "inicio" && typeof renderHome === "function") try { renderHome(); } catch (err) {}
@@ -1802,6 +1804,7 @@ document.addEventListener("change", e => {
 });
 function openInscripcion() {
   insN = MATERIAS.length; insNames = MATERIAS.map(m => m.n); insPaid = null;
+  try { if (insPrefill && insPrefill.length) { insN = insPrefill.length; insNames = insPrefill.slice(); insPrefill = null; } } catch (err) {} // viene de «Mi horario»
   const car = myCareer(); careerOptions(document.getElementById("insCareer"), car); fillCatalog(car);
   const editing = MATERIAS.length > 0;
   document.querySelector('#inscripcion [data-ins="title"]').textContent = editing ? "Tus materias del trimestre" : "Antes de ver tu cuenta, cuéntanos qué inscribiste";
@@ -6598,6 +6601,433 @@ function payFx(kind, amt) {
   setTimeout(() => w.remove(), 1450);
 }
 
+
+/* ---------- Mi carrera y horario (flujograma, recomendaciones y horario del próximo trimestre) ----------
+   Flujogramas completos en FLUJO (js/flujo.js). Bloques de clase de la Unimet: 1h30 con 15 min de pausa, de 7:00 a 19:00.
+   Oferta: si la escuela publicó la del período (HR_OFERTAS), las recomendaciones solo usan lo ofertado; si no, rige la
+   oferta predeterminada del flujograma (todas sus materias se consideran ofertadas). Los horarios salen de la oferta
+   publicada y de las secciones que el estudiante agrega él mismo.
+   Estado por cuenta en nexo-carrera (+ tabla career_progress con cuenta real). */
+const HR_BLOQUES = [["7:00","8:30"],["8:45","10:15"],["10:30","12:00"],["12:15","13:45"],["14:00","15:30"],["15:45","17:15"],["17:30","19:00"]];
+const HR_DIAS = ["Lunes","Martes","Miércoles","Jueves","Viernes","Sábado"];
+const HR_DC = ["Lun","Mar","Mié","Jue","Vie","Sáb"];
+const HR_COLORS = ["#ffd8a8","#b2f2bb","#a5d8ff","#eebefa","#ffec99","#c3fae8","#ffc9c9","#d0bfff","#99e9f2","#d8f5a2","#fcc2d7","#e9ecef"];
+/* Ofertas publicadas por las escuelas · código;sección;profesor;días;bloque(s);aula;nota
+   Sección "2*" = solo abre si se llena la sección 1. Sin días = el horario lo fija otro departamento. */
+const HR_OFERTAS = {
+  "Comunicación Social y Empresarial": { periodo: "2627-2", fuente: "https://www.instagram.com/p/Df2A8_NjMzg/", texto: `
+BPTCO01;1;;Ma/Ju;12:15
+FPTCO01;1;;Ma/Ju;8:45
+BPTLI07;1;;Lu/Mi;8:45
+BPTLI07;2*;;Lu/Mi;14:00
+BPTCO02;1;;Ma/Ju;14:00
+BPTCO02;2*;;Lu/Mi;14:00
+FPTCO02;1;;Ma/Ju;15:45
+FPTCO02;2*;;Vi;8:45-12:00
+BPTCO03;1;;Lu/Mi;12:15
+BPTCO08;1;;Ma/Ju;15:45
+FPTCO06;1;;Lu/Mi;8:45
+FPTCO06;2;;Ma/Ju;12:15
+FPTCO07;1;;Ma/Ju;10:30
+FPTCO07;2*;;Ma/Ju;14:00
+BPTCO05;1;;Vi;7:00-10:15
+BPTCO05;2*;;Ma/Ju;14:00
+FPTCO08;1;;Vi;14:00-17:30
+BPTCO09;1;;Ma/Ju;7:00;Semipresencial
+BPTEM01;1;;Lu/Mi;14:00
+FPCO15;1;;Lu/Mi;10:30
+FPTLI28;1;;;;;Horario: consultar al Dpto. de Lingüística
+BPTGF22;1;;;;;Horario: consultar al Dpto. de Gerencia y Finanzas
+FPTLI25;1;;;;;Horario: consultar al Dpto. de Lingüística
+FGEEM01;1;;;;;Horario: consultar al Dpto. de Emprendimiento` }
+};
+const hrMin = t => { const m = String(t).match(/(\d{1,2})[:.h](\d{2})/); if (!m) return -1; let h = +m[1]; if (h < 7) h += 12; return h * 60 + +m[2]; };
+function hrDias(s) { const map = { lu: 0, ma: 1, mi: 2, ju: 3, vi: 4, sa: 5 }; return fold(s || "").split(/[\/,\-\s]+|\by\b/).map(x => map[x.slice(0, 2)]).filter(x => x !== undefined); }
+function hrBloques(s) {
+  s = String(s || "").trim(); if (!s) return [];
+  const n = s.match(/^(\d)\s*(?:-\s*(\d))?$/);
+  if (n) { const out = []; for (let i = +n[1]; i <= +(n[2] || n[1]); i++) if (i >= 1 && i <= HR_BLOQUES.length) out.push(i - 1); return out; }
+  const t = s.split(/\s*[-–]\s*/).map(hrMin).filter(x => x >= 0); if (!t.length) return [];
+  if (t.length === 1) { const i = HR_BLOQUES.findIndex(b => hrMin(b[0]) === t[0]); return i < 0 ? [] : [i]; }
+  return HR_BLOQUES.map((b, i) => [i, hrMin(b[0]), hrMin(b[1])]).filter(([, a, z]) => a >= t[0] && z <= t[1] + 15).map(([i]) => i);
+}
+function hrParse(txt) {
+  const out = {};
+  txt.split(/\r?\n/).map(l => l.trim()).filter(Boolean).forEach(l => {
+    const [codigo, secRaw, profesor, dia, bloque, aula, nota] = l.split(";").map(x => (x || "").trim()); if (!codigo) return;
+    const ds = hrDias(dia), bs = hrBloques(bloque), sinHora = !dia && !bloque;
+    if (!sinHora && (!ds.length || !bs.length)) return;
+    const seccion = (secRaw || "1").replace(/\*/g, "").trim() || "1", k = codigo.toUpperCase() + "#" + seccion;
+    const s = out[k] || (out[k] = { codigo: codigo.toUpperCase(), seccion, profesor: profesor || "", ses: [] });
+    if (/\*/.test(secRaw || "")) { s.cond = true; s.nota = s.nota || "Solo abre si se llena la sección 1"; }
+    if (nota) s.nota = nota;
+    ds.forEach(d => bs.forEach(b => s.ses.push({ d, b, aula: aula || "" })));
+  });
+  return Object.values(out);
+}
+const hrPubCache = {};
+const hrPub = car => HR_OFERTAS[car] ? (hrPubCache[car] || (hrPubCache[car] = hrParse(HR_OFERTAS[car].texto))) : null;
+
+// Estado guardado: { t, carga, cursandoOk, car: { <carrera>: { est, plan, marc, propias } } }
+let crState = { t: 0, carga: 5, cursandoOk: true, car: {} };
+try { const v = JSON.parse(localStorage.getItem(K("nexo-carrera")) || "null"); if (v && typeof v === "object" && v.car) crState = Object.assign(crState, v); } catch (err) {}
+if (isDemo && !crState.t && FLUJO["Ingeniería de Sistemas"]) { // la cuenta demo arranca con sus 4 primeros trimestres vistos
+  const est = {}; FLUJO["Ingeniería de Sistemas"].m.forEach(r => { if (r[2] <= 4) est[r[0]] = "vista"; else if (r[2] === 5 && r[0] !== "BPTFI05") est[r[0]] = "cursando"; });
+  crState.car["Ingeniería de Sistemas"] = { est, plan: {}, marc: {}, propias: [] };
+}
+let crSaveTimer = null;
+function crSave() {
+  crState.t = Date.now();
+  try { localStorage.setItem(K("nexo-carrera"), JSON.stringify(crState)); } catch (err) {}
+  clearTimeout(crSaveTimer); crSaveTimer = setTimeout(() => { try { sbSaveCareer(); } catch (err) {} }, 800);
+}
+const crCar = () => (typeof FLUJO !== "undefined" && FLUJO[myCareer()]) ? myCareer() : "";
+function crS() { const c = crCar(); const s = crState.car[c] || (crState.car[c] = {}); ["est", "plan", "marc"].forEach(k => s[k] = s[k] || {}); s.propias = s.propias || []; return s; }
+const crMatCache = {};
+function crMats(car = crCar()) {
+  if (!car) return [];
+  return crMatCache[car] || (crMatCache[car] = FLUJO[car].m.map(([c, n, p, cr, pre, min, nota, x]) => ({ c, n, p, cr: cr || 0, pre: pre || [], min: min || 0, nota: nota || "", alt: (x && x.alt) || [], v: !!(x && x.v) })));
+}
+const crBy = () => Object.fromEntries(crMats().map(m => [m.c, m]));
+const crOk = () => crState.cursandoOk !== false;
+const crAprob = (c, ok = crOk()) => { const e = crS().est[c]; return e === "vista" || (ok && e === "cursando"); };
+const crCred = (ok = crOk()) => crMats().reduce((a, m) => a + (crAprob(m.c, ok) ? m.cr : 0), 0);
+function crDisp(m, ok = crOk(), cred = crCred(ok)) {
+  const e = crS().est[m.c]; if (e === "vista" || e === "cursando") return false;
+  return m.pre.every(p => crAprob(p, ok)) && (!m.min || cred >= m.min);
+}
+function crReq(m) {
+  const by = crBy(), parts = m.pre.map(p => by[p] ? by[p].n : p);
+  if (m.min) parts.push(`${m.min} créditos aprobados`);
+  return parts.join(" · ");
+}
+function crDesc() {
+  const ms = crMats(), hijos = {}; ms.forEach(m => m.pre.forEach(p => (hijos[p] = hijos[p] || []).push(m.c)));
+  const memo = {};
+  const cnt = c => { if (memo[c] !== undefined) return memo[c].size; const s = new Set(); memo[c] = s; (hijos[c] || []).forEach(h => { s.add(h); cnt(h); (memo[h] || new Set()).forEach(x => s.add(x)); }); return s.size; };
+  return Object.fromEntries(ms.map(m => [m.c, cnt(m.c)]));
+}
+// Secciones de una materia: oferta publicada + las que agregó el estudiante
+const hrSecId = s => s.codigo + "#" + s.seccion + (s.own ? "·p" : "");
+function hrSecs(c) {
+  const m = crBy()[c], codes = [c, ...((m && m.alt) || [])];
+  return [...(hrPub(crCar()) || []), ...crS().propias.map(s => ({ ...s, own: true }))].filter(s => codes.includes(s.codigo));
+}
+function crRecs() {
+  const ok = crOk(), cred = crCred(ok), pub = hrPub(crCar()), desc = crDesc();
+  const pend = crMats().filter(m => m.p !== 99 && !crS().est[m.c]);
+  const disp = pend.filter(m => crDisp(m, ok, cred));
+  const ofertada = m => !pub || hrSecs(m.c).some(s => !s.own);
+  const rec = disp.filter(ofertada).sort((a, b) => a.p - b.p || desc[b.c] - desc[a.c] || a.c.localeCompare(b.c)).slice(0, crState.carga || 5);
+  return { pend, disp: new Set(disp.map(m => m.c)), rec, recSet: new Set(rec.map(m => m.c)), pub, desc, ofertada };
+}
+const romano = n => ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII", "XIV"][n] || String(n);
+const trimName = p => p === 99 ? "Requisitos adicionales" : `Trimestre ${romano(p)}`;
+
+/* ----- Pantalla Mi carrera ----- */
+function renderCarrera() {
+  const car = crCar(), pick = document.getElementById("crPick"), body = document.getElementById("crBody");
+  pick.hidden = !!car; body.hidden = !car;
+  if (!car) { careerOptions(document.getElementById("crCareer"), myCareer()); document.querySelector('#carrera [data-cr="title"]').textContent = "Mi carrera"; return; }
+  document.querySelector('#carrera [data-cr="title"]').textContent = car;
+  const ms = crMats(), S = crS(), ok = crOk(), R = crRecs();
+  const vistas = ms.filter(m => S.est[m.c] === "vista"), curso = ms.filter(m => S.est[m.c] === "cursando");
+  const total = ms.reduce((a, m) => a + m.cr, 0), cred = vistas.reduce((a, m) => a + m.cr, 0), pct = total ? Math.round(cred / total * 100) : 0;
+  document.getElementById("crStats").innerHTML = [
+    [vistas.length + " / " + ms.length, "materias vistas"], [cred + " / " + total, "créditos aprobados"], [curso.length, "en curso"], [pct + " %", "de la carrera"]
+  ].map(([b, s]) => `<div class="cr-stat"><b>${b}</b><span>${s}</span></div>`).join("") + `<div class="cr-bar" role="img" aria-label="Avance de la carrera: ${pct} %"><i style="width:${pct}%"></i></div>`;
+  document.getElementById("crCursandoOk").checked = ok;
+  // Recomendaciones
+  const of = HR_OFERTAS[car];
+  const nota = R.pub ? `Según la oferta <b>${of.periodo}</b> publicada por tu escuela.` : "Tu carrera usa la oferta predeterminada del flujograma: todas sus materias se consideran ofertadas.";
+  document.getElementById("crRec").innerHTML = `<div class="row"><h2 class="sec">Te recomendamos inscribir</h2>
+      <div class="input sel cr-carga"><select id="crCarga" aria-label="Cuántas materias quieres ver">${[3, 4, 5, 6, 7].map(n => `<option value="${n}"${n === (crState.carga || 5) ? " selected" : ""}>${n} materias</option>`).join("")}</select><i data-lucide="chevron-down"></i></div></div>
+    ${R.rec.length ? `<div class="cr-recs">${R.rec.map(m => `<div class="cr-rec"><span class="cr-tri">${romano(m.p)}</span><div class="grow"><b>${escH(m.n)}</b><span>${m.c} · ${m.cr} UC${R.desc[m.c] ? ` · desbloquea ${R.desc[m.c]}` : ""}</span></div></div>`).join("")}</div>
+      <p class="tiny">${nota} Van primero las de trimestres más bajos y las que desbloquean más materias.</p>
+      <button class="btn" type="button" data-cr-userec><i data-lucide="calendar-days"></i>Armar horario con estas materias</button>`
+    : R.disp.size ? `<p class="small"><b>Ninguna de las materias que puedes inscribir está en la oferta ${of ? of.periodo : ""}.</b></p><p class="tiny">${nota}</p>`
+    : vistas.length === ms.filter(m => m.p !== 99).length ? `<p class="small">¡Ya viste todas las materias del flujograma! Revisa los requisitos adicionales.</p>`
+    : `<p class="small">Por ahora no puedes inscribir materias nuevas: te faltan prelaciones. Revisa «Lo que te falta».</p>`}`;
+  // Micro flujograma de pendientes
+  const porTri = {}; R.pend.concat(ms.filter(m => m.p === 99 && !S.est[m.c])).forEach(m => (porTri[m.p] = porTri[m.p] || []).push(m));
+  const tris = Object.keys(porTri).map(Number).sort((a, b) => a - b);
+  document.getElementById("crMicroN").textContent = `${R.pend.length} pendientes`;
+  document.getElementById("crMicro").innerHTML = tris.length ? tris.map(p => `<div class="cr-mcol"><h3>${p === 99 ? "Req." : romano(p)}</h3>${porTri[p].map(m => {
+    const d = R.disp.has(m.c), r = R.recSet.has(m.c), noof = d && R.pub && !R.ofertada(m);
+    const cls = r ? "rec" : noof ? "noof" : d ? "disp" : "lock";
+    const why = r ? `Recomendada · ${trimName(m.p)}` : noof ? "Puedes inscribirla, pero no está en la oferta" : d ? "Puedes inscribirla" : "Te falta: " + (crReq(m) || "—");
+    return `<button type="button" class="cr-chip ${cls}" data-cr-vista="${m.c}" title="${escH(m.n + " · " + why)}"><b>${escH(m.n)}</b><span>${m.c}${r ? " · ★" : ""}</span></button>`;
+  }).join("")}</div>`).join("") : emptyState("check-check", "No te falta nada", "Tachaste todas las materias de tu flujograma.");
+  // Flujograma completo
+  const all = {}; ms.forEach(m => (all[m.p] = all[m.p] || []).push(m));
+  document.getElementById("crFlow").innerHTML = Object.keys(all).map(Number).sort((a, b) => a - b).map(p => `<div class="cr-fcol"><h3>${p === 99 ? "Requisitos adicionales" : "Trimestre " + romano(p)}</h3>${all[p].map(m => {
+    const e = S.est[m.c], d = !e && crDisp(m, ok);
+    return `<div class="cr-mat${e === "vista" ? " vista" : e === "cursando" ? " curso" : d ? " disp" : ""}" data-cr-mat="${m.c}" tabindex="0" role="button" aria-pressed="${e === "vista"}" title="${escH(crReq(m) ? "Prelación: " + crReq(m) : "Sin prelaciones")}">
+      <span class="cr-code">${m.c}${m.v ? ' <span title="Revisa este dato en el PDF oficial">⚠</span>' : ""}</span><b>${escH(m.n)}</b>
+      <span class="cr-foot"><span>${m.cr} UC</span><button type="button" class="cr-curso" data-cr-curso="${m.c}" aria-pressed="${e === "cursando"}">${e === "cursando" ? "En curso ✓" : "En curso"}</button></span></div>`;
+  }).join("")}</div>`).join("");
+  document.getElementById("crFuente").innerHTML = `Datos del <a class="link b" href="${FLUJO[car].fuente}" target="_blank" rel="noopener">flujograma oficial →</a>. Las marcadas con ⚠ conviene revisarlas en el PDF.`;
+  refreshIcons();
+}
+const refreshIcons = () => { try { lucide.createIcons(); } catch (err) {} };
+function crSet(c, v) {
+  const S = crS(), prev = S.est[c];
+  if (v) S.est[c] = v; else delete S.est[c];
+  crSave(); renderCarrera(); crSvcCard();
+  return prev;
+}
+document.getElementById("crCareer").addEventListener("change", e => { if (!e.target.value) return; saveAccount({ career: e.target.value }); renderCarrera(); crSvcCard(); });
+document.getElementById("crCursandoOk").addEventListener("change", e => { crState.cursandoOk = e.target.checked; crSave(); renderCarrera(); });
+document.getElementById("carrera").addEventListener("change", e => { if (e.target.id === "crCarga") { crState.carga = +e.target.value; crSave(); renderCarrera(); } });
+document.getElementById("carrera").addEventListener("click", e => {
+  const cu = e.target.closest("[data-cr-curso]");
+  if (cu) { e.stopPropagation(); const c = cu.dataset.crCurso; crSet(c, crS().est[c] === "cursando" ? null : "cursando"); return; }
+  const mv = e.target.closest("[data-cr-vista]");
+  if (mv) { const c = mv.dataset.crVista, m = crBy()[c]; crSet(c, "vista"); toast(`Tachaste ${m.n}`, { action: "Deshacer", onAction: () => crSet(c, null) }); return; }
+  const mt = e.target.closest("[data-cr-mat]");
+  if (mt) { const c = mt.dataset.crMat; crSet(c, crS().est[c] === "vista" ? null : "vista"); const el = document.querySelector(`[data-cr-mat="${c}"]`); if (el) el.focus(); return; }
+  if (e.target.closest("[data-cr-userec]")) {
+    const R = crRecs(), S = crS(); S.marc = {}; R.rec.forEach(m => S.marc[m.c] = true); S.plan = {}; crSave();
+    hrAuto = true; go("horario");
+  }
+});
+document.getElementById("carrera").addEventListener("keydown", e => { const mt = e.target.closest && e.target.closest("[data-cr-mat]"); if (mt && (e.key === "Enter" || e.key === " ") && e.target === mt) { e.preventDefault(); mt.click(); } });
+// Al pasar sobre una materia: sus prelaciones y lo que desbloquea
+function crHover(c) {
+  const flow = document.getElementById("crFlow"); flow.classList.toggle("hovering", !!c);
+  flow.querySelectorAll(".cr-mat").forEach(x => x.classList.remove("is-pre", "is-post", "is-me"));
+  if (!c) return;
+  const m = crBy()[c]; if (!m) return;
+  flow.querySelector(`[data-cr-mat="${c}"]`)?.classList.add("is-me");
+  m.pre.forEach(p => flow.querySelector(`[data-cr-mat="${p}"]`)?.classList.add("is-pre"));
+  crMats().filter(x => x.pre.includes(c)).forEach(x => flow.querySelector(`[data-cr-mat="${x.c}"]`)?.classList.add("is-post"));
+}
+document.getElementById("crFlow").addEventListener("mouseover", e => { const mt = e.target.closest("[data-cr-mat]"); crHover(mt ? mt.dataset.crMat : null); });
+document.getElementById("crFlow").addEventListener("mouseleave", () => crHover(null));
+document.getElementById("crFlow").addEventListener("focusin", e => { const mt = e.target.closest("[data-cr-mat]"); crHover(mt ? mt.dataset.crMat : null); });
+function crSvcCard() {
+  const car = crCar(), f = document.querySelector("[data-cr-fact]"), p = document.querySelector("[data-cr-pill]"); if (!f || !p) return;
+  if (!car) { p.textContent = "Tu flujograma"; return; }
+  const ms = crMats(), v = ms.filter(m => crS().est[m.c] === "vista").length;
+  p.textContent = `${v} de ${ms.length} vistas`;
+  f.textContent = `${car} · ${crRecs().rec.length ? "Te recomendamos " + crRecs().rec.length + " materias para el próximo trimestre" : "Tacha lo que ya viste y arma tu horario"}`;
+}
+
+/* ----- Pantalla Mi horario ----- */
+let hrAuto = false, hrCombos = null;
+var insPrefill = null; // materias que «Mi horario» pasa a Mis materias
+const hrColor = c => { const i = crMats().findIndex(m => m.c === c); return HR_COLORS[(i < 0 ? 0 : i) % HR_COLORS.length]; };
+const hrSlots = s => s.ses.map(x => x.d + "-" + x.b);
+function hrSel() { const P = crS().plan, out = []; Object.entries(P).forEach(([c, id]) => { const s = hrSecs(c).find(x => hrSecId(x) === id); if (s) out.push({ ...s, mc: c }); }); return out; }
+function hrSesTxt(s) {
+  if (!s.ses.length) return s.nota || "Horario por confirmar";
+  const porDia = {}; s.ses.forEach(x => (porDia[x.d] = porDia[x.d] || []).push(x.b));
+  const firmas = {}; Object.entries(porDia).forEach(([d, bl]) => { bl.sort((a, b) => a - b); (firmas[bl.join(",")] = firmas[bl.join(",")] || []).push(+d); });
+  const txt = Object.entries(firmas).map(([k, ds]) => { const bl = k.split(",").map(Number); return ds.map(d => HR_DC[d]).join("/") + " " + HR_BLOQUES[bl[0]][0] + "–" + HR_BLOQUES[bl[bl.length - 1]][1]; }).join(" · ");
+  const aula = [...new Set(s.ses.map(x => x.aula).filter(Boolean))].join(", ");
+  return txt + (aula ? " · " + aula : "") + (s.nota ? " · " + s.nota : "");
+}
+function renderHorario() {
+  const car = crCar(); if (!car) { go("carrera"); return; }
+  const S = crS(), ok = crOk(), cred = crCred(ok), by = crBy(), R = crRecs(), of = HR_OFERTAS[car];
+  document.querySelector('#horario [data-hr="eyebrow"]').textContent = of ? `OFERTA ${of.periodo} · ${car.toUpperCase()}` : car.toUpperCase();
+  const nb = document.getElementById("hrOferta"); nb.hidden = false;
+  nb.querySelector("p").innerHTML = of ? `Usamos la oferta <strong>${of.periodo}</strong> que publicó tu escuela (<a class="link b" href="${of.fuente}" target="_blank" rel="noopener">ver publicación →</a>). No trae profesores ni aulas. Si una sección falta, agrégala abajo.`
+    : `Tu carrera todavía no tiene horarios publicados en Nexo. Agrega las secciones que veas en la oferta de tu escuela con «Agregar una sección» y te armamos el horario.`;
+  // limpiar elecciones que ya no aplican
+  Object.keys(S.plan).forEach(c => { if (!by[c] || !crDisp(by[c], ok, cred) || !hrSecs(c).some(s => hrSecId(s) === S.plan[c])) delete S.plan[c]; });
+  const disp = crMats().filter(m => m.p !== 99 && crDisp(m, ok, cred)).sort((a, b) => (R.recSet.has(b.c) - R.recSet.has(a.c)) || a.p - b.p);
+  const sel = hrSel(), ocupado = {}; sel.forEach(s => hrSlots(s).forEach(k => (ocupado[k] = ocupado[k] || []).push(s.mc)));
+  const top = disp.filter(m => S.marc[m.c] || R.recSet.has(m.c));
+  const otras = disp.filter(m => !top.includes(m) && hrSecs(m.c).length), sinSec = disp.filter(m => !top.includes(m) && !otras.includes(m));
+  const item = m => {
+    const r = R.recSet.has(m.c), secs = hrSecs(m.c);
+    return `<div class="hr-m${r ? " isrec" : ""}"><label class="hr-mh"><input type="checkbox" data-hr-mk="${m.c}"${S.marc[m.c] ? " checked" : ""}><span class="grow"><b>${escH(m.n)}</b>${r ? '<span class="pill ok">★ Recomendada</span>' : ""}<span class="tiny">${m.c} · ${m.cr} UC · ${trimName(m.p)}</span></span></label>
+      <div class="hr-secs">${secs.length ? secs.map(s => {
+        const id = hrSecId(s), on = S.plan[m.c] === id, choca = !on && hrSlots(s).some(k => (ocupado[k] || []).some(c => c !== m.c));
+        return `<div class="hr-secw"><button type="button" class="hr-sec${on ? " on" : ""}${choca ? " clash" : ""}" data-hr-sec="${m.c}|${escH(id)}" aria-pressed="${on}"><b>${s.codigo !== m.c ? s.codigo + " · " : ""}Sección ${escH(s.seccion)}${s.profesor ? " · " + escH(s.profesor) : ""}${s.own ? " · tuya" : ""}</b><span>${escH(hrSesTxt(s))}${choca ? " · choca" : ""}</span></button>${s.own ? `<button type="button" class="hr-del" data-hr-del="${escH(id)}" aria-label="Quitar esta sección">×</button>` : ""}</div>`;
+      }).join("") : `<button type="button" class="link b" data-hr-addfor="${m.c}">Sin horario cargado · Agregar sección →</button>`}</div></div>`;
+  };
+  document.getElementById("hrList").innerHTML = !disp.length ? emptyState("search-x", "No hay materias para inscribir", "Tacha en «Mi carrera» las que ya viste.", `<button class="btn ghost" type="button" data-go="carrera">Ir a Mi carrera</button>`)
+    : top.map(item).join("") + (otras.length ? `<details class="hr-more"${top.length ? "" : " open"}><summary class="small">${otras.length} ${otras.length === 1 ? "materia más" : "materias más"} con horario en la oferta</summary><div class="stack s14" style="margin-top:12px">${otras.map(item).join("")}</div></details>` : "")
+      + (sinSec.length ? `<details class="hr-more"><summary class="small">${sinSec.length} ${sinSec.length === 1 ? "materia" : "materias"} sin horario cargado</summary><div class="stack s14" style="margin-top:12px">${sinSec.map(item).join("")}</div></details>` : "");
+  document.getElementById("hrSelN").textContent = `${disp.length} disponibles`;
+  // formulario para agregar secciones
+  const mSel = document.getElementById("hrA-mat"), prev = mSel.value;
+  mSel.innerHTML = disp.map(m => `<option value="${m.c}">${escH(m.n)} · ${m.c}</option>`).join("");
+  if (prev && disp.some(m => m.c === prev)) mSel.value = prev;
+  // cuadrícula
+  const usaSab = sel.some(s => s.ses.some(x => x.d === 5)), dias = HR_DIAS.slice(0, usaSab ? 6 : 5);
+  let g = `<thead><tr><th class="t">Hora</th>${dias.map((d, i) => `<th><span class="only-wide-i">${d}</span><span class="only-narrow-i">${HR_DC[i]}</span></th>`).join("")}</tr></thead><tbody>`;
+  HR_BLOQUES.forEach((b, bi) => {
+    g += `<tr><td class="t">${b[0]}<br>${b[1]}</td>`;
+    dias.forEach((d, di) => {
+      const here = sel.filter(s => s.ses.some(x => x.d === di && x.b === bi));
+      g += `<td class="${here.length > 1 ? "clash" : ""}">${here.map(s => { const x = s.ses.find(y => y.d === di && y.b === bi); return `<div class="hr-chip" style="background:${hrColor(s.mc)}"><b>${escH((by[s.mc] || {}).n || s.mc)}</b><span>Sec ${escH(s.seccion)}${x.aula ? " · " + escH(x.aula) : ""}</span></div>`; }).join("")}</td>`;
+    });
+    g += "</tr>";
+  });
+  document.getElementById("hrGrid").innerHTML = g + "</tbody>";
+  const sin = sel.filter(s => !s.ses.length);
+  document.getElementById("hrSinHora").innerHTML = sin.length ? "<b>Sin horario fijo todavía:</b> " + sin.map(s => escH(((by[s.mc] || {}).n || s.mc) + " — " + (s.nota || "por confirmar"))).join(" · ") : "";
+  const credSel = sel.reduce((a, s) => a + ((by[s.mc] || {}).cr || 0), 0), choques = Object.values(ocupado).filter(v => v.length > 1).length;
+  const nd = new Set(sel.flatMap(s => s.ses.map(x => x.d))).size;
+  document.getElementById("hrStats").innerHTML = [[sel.length, "materias"], [credSel, "créditos"], [nd, "días con clase"], [choques, "choques", choques ? "bad" : ""]].map(([b, s, c]) => `<div class="cr-stat ${c || ""}"><b>${b}</b><span>${s}</span></div>`).join("");
+  document.querySelector("[data-hr-insc]").disabled = !sel.length;
+  renderHrOpts();
+  refreshIcons();
+  if (hrAuto) { hrAuto = false; if (Object.keys(S.marc).some(c => hrSecs(c).length)) hrSearch(true); else toast("Tus recomendadas aún no tienen horario: agrega sus secciones"); }
+}
+function hrSearch(apply) {
+  const S = crS(), ok = crOk(), cred = crCred(ok), by = crBy();
+  const cods = Object.keys(S.marc).filter(c => by[c] && crDisp(by[c], ok, cred) && hrSecs(c).length).sort((a, b) => hrSecs(a).length - hrSecs(b).length);
+  if (!cods.length) { hrCombos = { msg: "Marca primero las materias que quieres ver (la casilla de cada una) y que tengan secciones." }; renderHrOpts(); return; }
+  const res = []; let pasos = 0;
+  (function bt(i, used, pick) {
+    if (res.length >= 300 || ++pasos > 300000) return;
+    if (i === cods.length) { res.push([...pick]); return; }
+    for (const s of hrSecs(cods[i])) {
+      const sl = hrSlots(s); if (sl.some(k => used.has(k))) continue;
+      sl.forEach(k => used.add(k)); pick.push(s); bt(i + 1, used, pick); pick.pop(); sl.forEach(k => used.delete(k));
+    }
+  })(0, new Set(), []);
+  if (!res.length) { hrCombos = { msg: "No hay ninguna combinación sin choques con esas materias. Prueba desmarcando alguna." }; renderHrOpts(); return; }
+  const score = c => { const pd = {}; c.forEach(s => s.ses.forEach(x => (pd[x.d] = pd[x.d] || []).push(x.b)));
+    let huecos = 0; Object.values(pd).forEach(b => { b.sort((x, y) => x - y); huecos += b[b.length - 1] - b[0] + 1 - b.length; });
+    return { dias: Object.keys(pd).length, huecos, temprano: Object.values(pd).flat().filter(b => b === 0).length, cond: c.filter(s => s.cond).length }; };
+  const list = res.map(c => ({ c, ...score(c) })).sort((a, b) => a.cond - b.cond || a.dias - b.dias || a.huecos - b.huecos || a.temprano - b.temprano).slice(0, 8);
+  hrCombos = { cods, list, total: res.length };
+  if (apply) { S.plan = {}; list[0].c.forEach((s, i) => S.plan[cods[i]] = hrSecId(s)); crSave(); toast("Te armamos la mejor combinación sin choques"); renderHorario(); }
+  else renderHrOpts();
+}
+function renderHrOpts() {
+  const box = document.getElementById("hrOpts"); if (!box) return;
+  if (!hrCombos) { box.innerHTML = ""; return; }
+  if (hrCombos.msg) { box.innerHTML = `<p class="small">${hrCombos.msg}</p>`; return; }
+  const by = crBy();
+  box.innerHTML = `<p class="tiny">${hrCombos.total >= 300 ? "Más de 300" : hrCombos.total} combinaciones posibles. Estas son las mejores:</p>` + hrCombos.list.map((o, i) => `<div class="hr-opt"><div class="grow"><b>Opción ${i + 1}</b> <span class="tiny">· ${o.dias} días · ${o.huecos} ${o.huecos === 1 ? "hueco" : "huecos"}${o.cond ? ` · ${o.cond} ${o.cond > 1 ? "secciones condicionales" : "sección condicional"}` : ""}</span><p class="tiny">${o.c.map((s, k) => escH(((by[hrCombos.cods[k]] || {}).n || s.codigo) + " sec " + s.seccion)).join(" · ")}</p></div><button class="btn ghost" type="button" data-hr-opt="${i}">Usar</button></div>`).join("");
+}
+document.getElementById("horario").addEventListener("change", e => {
+  const mk = e.target.closest("[data-hr-mk]"); if (!mk) return;
+  const S = crS(), c = mk.dataset.hrMk; if (mk.checked) S.marc[c] = true; else { delete S.marc[c]; delete S.plan[c]; }
+  hrCombos = null; crSave(); renderHorario();
+});
+document.getElementById("horario").addEventListener("click", e => {
+  const S = crS();
+  const sb_ = e.target.closest("[data-hr-sec]");
+  if (sb_) { const [c, id] = sb_.dataset.hrSec.split("|"); if (S.plan[c] === id) delete S.plan[c]; else { S.plan[c] = id; S.marc[c] = true; } crSave(); renderHorario(); return; }
+  const del = e.target.closest("[data-hr-del]");
+  if (del) { const id = del.dataset.hrDel, snap = S.propias.slice(); S.propias = S.propias.filter(s => hrSecId({ ...s, own: true }) !== id); crSave(); renderHorario(); toast("Quitaste la sección", { action: "Deshacer", onAction: () => { crS().propias = snap; crSave(); renderHorario(); } }); return; }
+  const af = e.target.closest("[data-hr-addfor]");
+  if (af) { const d = document.getElementById("hrAdd"); d.open = true; document.getElementById("hrA-mat").value = af.dataset.hrAddfor; d.scrollIntoView({ behavior: RM_OFF ? "auto" : "smooth", block: "start" }); document.getElementById("hrA-sec").focus(); return; }
+  if (e.target.closest("[data-hr-search]")) { hrSearch(false); return; }
+  const op = e.target.closest("[data-hr-opt]");
+  if (op && hrCombos && hrCombos.list) { const o = hrCombos.list[+op.dataset.hrOpt]; hrCombos.cods.forEach(c => delete S.plan[c]); o.c.forEach((s, i) => S.plan[hrCombos.cods[i]] = hrSecId(s)); crSave(); renderHorario(); toast("Horario aplicado"); return; }
+  if (e.target.closest("[data-hr-clear]")) { const snap = { ...S.plan }; S.plan = {}; hrCombos = null; crSave(); renderHorario(); toast("Limpiaste el horario", { action: "Deshacer", onAction: () => { crS().plan = snap; crSave(); renderHorario(); } }); return; }
+  if (e.target.closest("[data-hr-insc]")) {
+    const by = crBy(), sel = hrSel(); if (!sel.length) return;
+    if (sel.length > 7) { toast("En Mis materias caben hasta 7 materias"); return; }
+    insPrefill = sel.map(s => MATDB[s.mc] || (by[s.mc] || {}).n || s.mc);
+    go("inscripcion"); return;
+  }
+  if (e.target.closest("[data-hr-excel]")) hrExcel();
+});
+// Agregar una sección propia
+const hrADias = new Set();
+document.getElementById("hrA-dias").innerHTML = HR_DC.map((d, i) => `<button type="button" class="pill neutral" data-hr-dia="${i}" aria-pressed="false">${d}</button>`).join("");
+document.getElementById("hrA-dias").addEventListener("click", e => { const b = e.target.closest("[data-hr-dia]"); if (!b) return; const i = +b.dataset.hrDia; hrADias.has(i) ? hrADias.delete(i) : hrADias.add(i); b.classList.toggle("ok", hrADias.has(i)); b.classList.toggle("neutral", !hrADias.has(i)); b.setAttribute("aria-pressed", String(hrADias.has(i))); });
+document.getElementById("hrA-ini").innerHTML = HR_BLOQUES.map((b, i) => `<option value="${i}">${b[0]}</option>`).join("");
+document.getElementById("hrA-fin").innerHTML = HR_BLOQUES.map((b, i) => `<option value="${i}">${b[1]}</option>`).join("");
+document.getElementById("hrA-ini").addEventListener("change", e => { const f = document.getElementById("hrA-fin"); if (+f.value < +e.target.value) f.value = e.target.value; });
+document.getElementById("hrAddForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const err = m => { const b = document.getElementById("hrA-err"); b.querySelector("p").textContent = m; b.hidden = false; };
+  document.getElementById("hrA-err").hidden = true;
+  const c = document.getElementById("hrA-mat").value, sec = document.getElementById("hrA-sec").value.trim().replace(/[;*]/g, "") || "1";
+  const a = +document.getElementById("hrA-ini").value, z = +document.getElementById("hrA-fin").value;
+  if (!c) return err("Elige la materia.");
+  if (!hrADias.size) return err("Elige al menos un día.");
+  if (z < a) return err("La hora de salida tiene que ser después de la de entrada.");
+  const S = crS(), aula = document.getElementById("hrA-aula").value.trim().replace(/[;<>]/g, ""), prof = document.getElementById("hrA-prof").value.trim().replace(/[;<>]/g, "");
+  if (S.propias.some(s => s.codigo === c && s.seccion === sec)) return err(`Ya agregaste la sección ${sec} de esta materia. Quítala primero o usa otro número.`);
+  const ses = []; [...hrADias].sort().forEach(d => { for (let b = a; b <= z; b++) ses.push({ d, b, aula }); });
+  S.propias.push({ codigo: c, seccion: sec, profesor: prof, ses });
+  S.marc[c] = true; if (!S.plan[c]) S.plan[c] = hrSecId({ codigo: c, seccion: sec, own: true });
+  crSave(); hrCombos = null;
+  document.getElementById("hrA-sec").value = String((+sec || 1) + 1); document.getElementById("hrA-aula").value = ""; document.getElementById("hrA-prof").value = "";
+  renderHorario(); toast("Sección agregada a tu horario");
+});
+// Excel (ExcelJS se carga solo cuando se pide)
+function hrLoadExcel() {
+  if (window.ExcelJS) return Promise.resolve();
+  return new Promise((ok, no) => { const s = document.createElement("script"); s.src = "https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"; s.onload = ok; s.onerror = no; document.head.append(s); });
+}
+async function hrExcel() {
+  const sel = hrSel(), by = crBy(), car = crCar();
+  if (!sel.length) { toast("Elige al menos una sección"); return; }
+  try { await hrLoadExcel(); } catch (err) { toast("No se pudo preparar el Excel. Revisa tu conexión."); return; }
+  const wb = new ExcelJS.Workbook(); wb.creator = "Nexo";
+  const thin = { style: "thin", color: { argb: "FFBFCFC6" } }, borde = { top: thin, left: thin, bottom: thin, right: thin };
+  const head = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0F3D2E" } }, fill = c => ({ type: "pattern", pattern: "solid", fgColor: { argb: "FF" + c } });
+  const usaSab = sel.some(s => s.ses.some(x => x.d === 5)), dias = HR_DIAS.slice(0, usaSab ? 6 : 5);
+  const ws = wb.addWorksheet("Horario", { pageSetup: { orientation: "landscape", fitToPage: true, fitToWidth: 1 } });
+  ws.mergeCells(1, 1, 1, dias.length + 1);
+  ws.getCell(1, 1).value = `Mi horario — ${car}${HR_OFERTAS[car] ? " · Oferta " + HR_OFERTAS[car].periodo : ""}`; ws.getCell(1, 1).font = { bold: true, size: 14 }; ws.getRow(1).height = 24;
+  const hr = ws.getRow(2); hr.values = ["Hora", ...dias]; hr.height = 20;
+  hr.eachCell(c => { c.font = { bold: true, color: { argb: "FFFFFFFF" } }; c.fill = head; c.alignment = { horizontal: "center", vertical: "middle" }; c.border = borde; });
+  ws.getColumn(1).width = 14; dias.forEach((d, i) => ws.getColumn(i + 2).width = 24);
+  let r = 3;
+  HR_BLOQUES.forEach((b, bi) => {
+    const row = ws.getRow(r); row.height = 48;
+    const t = row.getCell(1); t.value = `${b[0]} – ${b[1]}`; t.font = { bold: true }; t.alignment = { horizontal: "center", vertical: "middle" }; t.border = borde; t.fill = fill("EEF4F0");
+    dias.forEach((d, di) => {
+      const c = row.getCell(di + 2); c.border = borde; c.alignment = { wrapText: true, vertical: "middle", horizontal: "center" };
+      const here = sel.filter(s => s.ses.some(x => x.d === di && x.b === bi));
+      if (here.length) {
+        c.value = here.map(s => { const x = s.ses.find(y => y.d === di && y.b === bi); return `${(by[s.mc] || {}).n || s.mc}\n${s.codigo} · Sec ${s.seccion}${x.aula ? " · " + x.aula : ""}`; }).join("\n— CHOQUE —\n");
+        c.fill = fill(here.length > 1 ? "FFC9C9" : hrColor(here[0].mc).slice(1).toUpperCase()); c.font = { size: 10, bold: here.length > 1 };
+      }
+    });
+    r++;
+    if (bi < HR_BLOQUES.length - 1) { const gp = ws.getRow(r); gp.height = 8; for (let i = 1; i <= dias.length + 1; i++) gp.getCell(i).fill = fill("E2F1E8"); r++; }
+  });
+  const w2 = wb.addWorksheet("Materias inscritas");
+  w2.columns = [{ header: "Código", width: 12 }, { header: "Materia", width: 36 }, { header: "Sección", width: 10 }, { header: "Profesor", width: 24 }, { header: "UC", width: 6 }, { header: "Horario", width: 46 }];
+  sel.forEach(s => w2.addRow([s.codigo, (by[s.mc] || {}).n || "", s.seccion, s.profesor || "", (by[s.mc] || {}).cr || 0, s.ses.length ? s.ses.map(x => `${HR_DIAS[x.d]} ${HR_BLOQUES[x.b][0]}-${HR_BLOQUES[x.b][1]}${x.aula ? " (" + x.aula + ")" : ""}`).join("; ") : (s.nota || "Por confirmar")]));
+  w2.addRow(["", "Total de créditos", "", "", sel.reduce((a, s) => a + ((by[s.mc] || {}).cr || 0), 0), ""]).font = { bold: true };
+  w2.getRow(1).eachCell(c => { c.font = { bold: true, color: { argb: "FFFFFFFF" } }; c.fill = head; });
+  const w3 = wb.addWorksheet("Mi avance");
+  w3.columns = [{ header: "Trimestre", width: 10 }, { header: "Código", width: 12 }, { header: "Materia", width: 38 }, { header: "UC", width: 6 }, { header: "Prelaciones", width: 34 }, { header: "Estado", width: 12 }];
+  const E = crS().est, fills = { Vista: "D3F0DE", "En curso": "D6E4FA" };
+  crMats().slice().sort((a, b) => a.p - b.p).forEach(m => {
+    const st = E[m.c] === "vista" ? "Vista" : E[m.c] === "cursando" ? "En curso" : "Pendiente";
+    const row = w3.addRow([m.p === 99 ? "Req." : m.p, m.c, m.n, m.cr, crReq(m), st]);
+    if (fills[st]) row.getCell(6).fill = fill(fills[st]);
+  });
+  w3.getRow(1).eachCell(c => { c.font = { bold: true, color: { argb: "FFFFFFFF" } }; c.fill = head; });
+  const buf = await wb.xlsx.writeBuffer();
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+  a.download = "mi-horario-nexo.xlsx"; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  toast("Excel descargado");
+}
+// Cuenta real: el avance se guarda también en Supabase (tabla career_progress, una fila por persona)
+async function sbCareerInit() {
+  if (!SB_ON || !sb || !account || !account.sb) return;
+  const { data, error } = await sb.from("career_progress").select("data").eq("user_id", account.sb).maybeSingle();
+  if (error) { console.warn("Nexo: no se cargó tu carrera", error.message); return; }
+  const srv = data && data.data;
+  if (srv && srv.car && (srv.t || 0) > (crState.t || 0)) {
+    crState = Object.assign({ t: 0, carga: 5, cursandoOk: true, car: {} }, srv);
+    try { localStorage.setItem(K("nexo-carrera"), JSON.stringify(crState)); } catch (err) {}
+    if (current === "carrera") renderCarrera(); if (current === "horario") renderHorario(); crSvcCard();
+  } else if (crState.t) sbSaveCareer();
+}
+function sbSaveCareer() {
+  if (!SB_ON || !sb || !account || !account.sb) return;
+  sb.from("career_progress").upsert({ user_id: account.sb, data: crState, updated_at: new Date().toISOString() }).then(r => { if (r.error) console.warn("Nexo: no se guardó tu carrera", r.error.message); }, () => {});
+}
+try { crSvcCard(); } catch (err) {}
+try { sbCareerInit(); } catch (err) {}
 
 document.querySelectorAll("form[data-submit]").forEach(f => f.addEventListener("submit", e => {
   e.preventDefault();
